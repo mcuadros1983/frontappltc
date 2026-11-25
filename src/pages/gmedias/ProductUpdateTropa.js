@@ -2,25 +2,26 @@ import React, { useState, useEffect } from "react";
 import { Form, Button, Container, Alert } from "react-bootstrap";
 
 const ActualizarPorTropa = () => {
-  const [tropas, setTropas] = useState([]); // tropa options según categoría elegida
-  const [categoriaSeleccionada, setCategoriaSeleccionada] = useState(""); // nueva: categoría global (bovino / porcino)
+  const [tropas, setTropas] = useState([]);
+  const [categoriaSeleccionada, setCategoriaSeleccionada] = useState("");
   const [tropaSeleccionada, setTropaSeleccionada] = useState("");
 
-  const [categoria, setCategoria] = useState("");        // esta era tu categoría interna que mandabas al backend
+  const [categoria, setCategoria] = useState("");
   const [subcategoria, setSubcategoria] = useState("");
   const [costo, setCosto] = useState("");
+
+  // NUEVO: Fecha de faena
+  const [fechaFaena, setFechaFaena] = useState("");
 
   const [mensaje, setMensaje] = useState("");
   const [exito, setExito] = useState(false);
 
   const apiUrl = process.env.REACT_APP_API_URL;
 
-  // Cada vez que se elige una categoría principal (bovino/porcino),
-  // pedimos las tropas disponibles SOLO de esa categoría
+  // Obtener tropas según categoría
   useEffect(() => {
     const fetchTropasPorCategoria = async () => {
       if (!categoriaSeleccionada) {
-        // si no hay categoría todavía, vaciamos tropas
         setTropas([]);
         return;
       }
@@ -34,13 +35,15 @@ const ActualizarPorTropa = () => {
             credentials: "include",
           }
         );
+
         const data = await res.json();
 
         if (Array.isArray(data.tropas)) {
-          // data.tropas ya debería venir ordenada desde backend, pero
-          // igual limpiamos duplicados y aseguramos tipo string
-          const únicas = Array.from(new Set(data.tropas.map(String)));
-          setTropas(únicas);
+          const unicas = Array.from(
+            new Set(data.tropas.map(String))
+          );
+
+          setTropas(unicas);
         } else {
           setTropas([]);
         }
@@ -50,28 +53,27 @@ const ActualizarPorTropa = () => {
       }
     };
 
-    // Al cambiar la categoría:
-    // - limpiamos tropa seleccionada
-    // - limpiamos subcategoria, costo, mensajes
+    // Limpiar campos al cambiar categoría
     setTropaSeleccionada("");
     setSubcategoria("");
     setCosto("");
+    setFechaFaena("");
     setMensaje("");
     setExito(false);
 
-    // También sincronizamos `categoria` (la que mandás al backend) con la elegida
     setCategoria(categoriaSeleccionada);
 
     fetchTropasPorCategoria();
   }, [categoriaSeleccionada, apiUrl]);
 
-  // Limpia el form después de actualización exitosa
+  // Limpiar formulario después de actualizar
   const limpiarFormulario = () => {
     setCategoriaSeleccionada("");
     setTropaSeleccionada("");
     setCategoria("");
     setSubcategoria("");
     setCosto("");
+    setFechaFaena("");
   };
 
   // Actualizar masivamente
@@ -89,22 +91,38 @@ const ActualizarPorTropa = () => {
     }
 
     try {
-      const response = await fetch(`${apiUrl}/productos/actualizar-por-tropa`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          tropa: tropaSeleccionada,
-          categoria_producto: categoria, // ya sincronizado con categoriaSeleccionada
-          subcategoria: subcategoria,
-          costo: costo,
-        }),
-      });
+      const datosActualizar = {
+        tropa: tropaSeleccionada,
+        categoria_producto: categoria,
+        subcategoria: subcategoria,
+        costo: costo,
+      };
+
+      // NUEVO: Enviar fecha de faena solamente si fue informada
+      if (fechaFaena) {
+        datosActualizar.fecha_faena = fechaFaena;
+      }
+
+      const response = await fetch(
+        `${apiUrl}/productos/actualizar-por-tropa`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          credentials: "include",
+          body: JSON.stringify(datosActualizar),
+        }
+      );
 
       const data = await response.json();
+
       setExito(response.ok);
       setMensaje(data.mensaje || "Actualización completada.");
-      if (response.ok) limpiarFormulario();
+
+      if (response.ok) {
+        limpiarFormulario();
+      }
     } catch (error) {
       console.error(error);
       setExito(false);
@@ -112,18 +130,19 @@ const ActualizarPorTropa = () => {
     }
   };
 
-  // helper genérico para limpiar mensajes al editar
+  // Helper para limpiar mensajes al editar
   const handleFieldChange = (setter) => (e) => {
     setter(e.target.value);
     setMensaje("");
     setExito(false);
   };
 
-  // Campos que deben quedar deshabilitados hasta que haya categoría elegida
+  // Deshabilitar tropa hasta seleccionar categoría
   const tropaDisabled = !categoriaSeleccionada;
 
-  // Campos que deben quedar deshabilitados hasta que haya tropa elegida
-  const subcategoriaYCostoDisabled = !tropaSeleccionada || !categoriaSeleccionada;
+  // Deshabilitar campos hasta seleccionar categoría y tropa
+  const camposDisabled =
+    !tropaSeleccionada || !categoriaSeleccionada;
 
   return (
     <Container className="mt-4">
@@ -142,28 +161,32 @@ const ActualizarPorTropa = () => {
 
       <div style={{ maxWidth: "400px", margin: "auto" }}>
         <Form>
-          {/* 1. Seleccionar CATEGORÍA primero */}
+
+          {/* 1. Categoría */}
           <Form.Group className="mb-3">
             <Form.Label>Categoría</Form.Label>
+
             <Form.Select
               value={categoriaSeleccionada}
               onChange={(e) => {
-                // usamos este handler custom porque al cambiar categoría
-                // ya hacemos lógica extra en el useEffect
                 setCategoriaSeleccionada(e.target.value);
               }}
               className="my-input custom-style-select"
               size="lg"
             >
-              <option value="">Seleccione una categoría</option>
+              <option value="">
+                Seleccione una categoría
+              </option>
+
               <option value="bovino">bovino</option>
               <option value="porcino">porcino</option>
             </Form.Select>
           </Form.Group>
 
-          {/* 2. Seleccionar TROPA filtrada por la categoría */}
+          {/* 2. Tropa */}
           <Form.Group className="mb-3">
             <Form.Label>Tropa</Form.Label>
+
             <Form.Select
               value={tropaSeleccionada}
               onChange={(e) => {
@@ -180,42 +203,48 @@ const ActualizarPorTropa = () => {
                   ? "Seleccione primero una categoría"
                   : "Seleccione una tropa"}
               </option>
-              {tropas.map((tropa, i) => (
-                <option key={i} value={tropa}>
+
+              {tropas.map((tropa) => (
+                <option key={tropa} value={tropa}>
                   {tropa}
                 </option>
               ))}
             </Form.Select>
           </Form.Group>
 
-          {/* 3. Subcategoría (habilitado solo si ya tengo categoría y tropa) */}
+          {/* 3. Subcategoría */}
           <Form.Group className="mb-3">
             <Form.Label>Subcategoría</Form.Label>
+
             <Form.Select
               value={subcategoria}
               onChange={handleFieldChange(setSubcategoria)}
               className="my-input custom-style-select"
               size="lg"
-              disabled={subcategoriaYCostoDisabled}
+              disabled={camposDisabled}
             >
-              <option value="">Seleccione una subcategoría</option>
+              <option value="">
+                Seleccione una subcategoría
+              </option>
+
               <option value="nt">nt</option>
               <option value="va">va</option>
               <option value="cerdo">cerdo</option>
             </Form.Select>
           </Form.Group>
 
-          {/* 4. Costo (habilitado solo si ya tengo categoría y tropa) */}
+          {/* 4. Costo */}
           <Form.Group className="mb-3">
             <Form.Label>Costo</Form.Label>
+
             <Form.Control
               type="text"
               inputMode="decimal"
-              pattern="^\\d*(\\.\\d{0,2})?$"
               value={costo}
               onChange={(e) => {
                 const input = e.target.value.replace(",", ".");
-                if (/^\d*(\.\d{0,2})?$/.test(input) || input === "") {
+
+                if (/^\d*(\.\d{0,2})?$/.test(input)) {
                   setCosto(input);
                   setMensaje("");
                   setExito(false);
@@ -224,20 +253,44 @@ const ActualizarPorTropa = () => {
               className="my-input custom-style-select"
               size="lg"
               placeholder="Ej: 123.45"
-              disabled={subcategoriaYCostoDisabled}
+              disabled={camposDisabled}
             />
           </Form.Group>
 
-          {/* 5. Botón de actualizar */}
+          {/* 5. NUEVO: Fecha de faena */}
+          <Form.Group className="mb-3">
+            <Form.Label>
+              Fecha de faena
+            </Form.Label>
+
+            <Form.Control
+              type="date"
+              value={fechaFaena}
+              onChange={handleFieldChange(setFechaFaena)}
+              className="my-input custom-style-select"
+              size="lg"
+              disabled={camposDisabled}
+            />
+
+            <Form.Text className="text-muted">
+              Si deja este campo vacío, se conservará
+              la fecha de faena existente.
+            </Form.Text>
+          </Form.Group>
+
+          {/* 6. Botón actualizar */}
           <div className="text-center">
             <Button
               variant="primary"
               onClick={handleActualizar}
-              disabled={!categoriaSeleccionada || !tropaSeleccionada}
+              disabled={
+                !categoriaSeleccionada || !tropaSeleccionada
+              }
             >
               Actualizar Productos
             </Button>
           </div>
+
         </Form>
       </div>
     </Container>
