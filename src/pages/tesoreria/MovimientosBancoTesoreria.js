@@ -1,11 +1,11 @@
 // src/components/tesoreria/BancoTesoreriaList.jsx
 import { useState, useEffect, useCallback, useContext, useMemo } from "react";
-import { Table, Container, Button, Form, Row, Col, Alert, Spinner } from "react-bootstrap";
+import { Table, Container, Button, Form, Row, Col, Alert, Spinner, Modal } from "react-bootstrap";
 import Contexts from "../../context/Contexts";
 import NuevoMovimientoBanco from "./NuevoMovimientoBanco";
 import NuevoMovimientoBancoIngreso from "./NuevoMovimientoBancoIngreso.js";
 import OrdenPagoDetalleModal from "../comprasTesoreria/OrdenPagoDetalleModal.js";
-
+import * as XLSX from "xlsx";
 const apiUrl = process.env.REACT_APP_API_URL;
 
 export default function BancoTesoreriaList() {
@@ -20,6 +20,8 @@ export default function BancoTesoreriaList() {
     categoriasEgreso = [],
     categoriasIngreso = [],
     proyectosTabla = [],
+    // imputacionesContables = [],
+    imputacionContableTabla = [],
   } = dataContext || {};
 
   // categorías desde contexto (nombre por id)
@@ -59,28 +61,63 @@ export default function BancoTesoreriaList() {
     return m;
   }, [clientes]);
 
-  // Nombre de categoría según el tipo de movimiento
-  const nombreCategoria = (mov) => {
-    const esIngreso =
-      String(mov?.tipo || "").toLowerCase() === "ingreso";
+  // Imputaciones contables por ID
+  const imputacionById = useMemo(() => {
+    const m = new Map();
 
-    if (esIngreso) {
+    (imputacionContableTabla || []).forEach((i) => {
+      m.set(Number(i.id), i);
+    });
+
+    return m;
+  }, [imputacionContableTabla]);
+
+  // Nombre de categoría o imputación contable
+  const nombreCategoria = (mov) => {
+
+    const esIngreso =
+      String(mov?.tipo || "")
+        .trim()
+        .toLowerCase() === "ingreso";
+
+    const categoriaId = esIngreso
+      ? mov?.categoriaingreso_id
+      : mov?.categoriaegreso_id;
+
+    // 1. Prioridad: categoría de ingreso o egreso
+    if (Number(categoriaId) > 0) {
+
+      const categoria = esIngreso
+        ? catIngresoById.get(Number(categoriaId))
+        : catById.get(Number(categoriaId));
+
+      const categoriaEmbebida = esIngreso
+        ? mov?.categoriaingreso
+        : mov?.categoriaegreso;
+
       return (
-        mov?.categoriaingreso?.nombre ||
-        catIngresoById.get(
-          Number(mov?.categoriaingreso_id)
-        )?.nombre ||
-        ""
+        categoriaEmbebida?.nombre ||
+        categoriaEmbebida?.descripcion ||
+        categoria?.nombre ||
+        categoria?.descripcion ||
+        `Categoría #${categoriaId}`
       );
     }
 
-    return (
-      mov?.categoriaegreso?.nombre ||
-      catById.get(
-        Number(mov?.categoriaegreso_id)
-      )?.nombre ||
-      ""
-    );
+    // 2. Si no tiene categoría, utilizar imputación contable
+    if (Number(mov?.imputacioncontable_id) > 0) {
+
+      return (
+        mov?.imputacioncontable?.descripcion ||
+        imputacionById.get(
+          Number(mov.imputacioncontable_id)
+        )?.descripcion ||
+        `Imputación #${mov.imputacioncontable_id}`
+      );
+    }
+
+    // 3. Si no tiene ninguno de los dos datos
+    return "";
   };
 
   // Proyectos (mostrar nombre)
@@ -123,6 +160,8 @@ export default function BancoTesoreriaList() {
   const [showNuevoIngreso, setShowNuevoIngreso] = useState(false);
   const [showEditar, setShowEditar] = useState(false);
   const [movEditar, setMovEditar] = useState(null);
+  const [guardandoEdicion, setGuardandoEdicion] = useState(false);
+  const [errorEdicion, setErrorEdicion] = useState(null);
 
   // const fmtMoney = (n) => `$${Number(n || 0).toFixed(2)}`;
   const fmtMoney = (n) =>
@@ -713,17 +752,196 @@ export default function BancoTesoreriaList() {
     clienteById,
     categorias,
     proyectosTabla,
+    catIngresoById,
+    imputacionById,
   ]);
 
-  const puedeEditarMovimiento = (mov) => {
-    if (!mov) return false;
+  const exportarExcel = () => {
 
+    if (!movsOrdenados.length) {
+      return;
+    }
+
+    const datos = movsOrdenados.map((m) => {
+
+      const esIngreso =
+        String(m.tipo || "").toLowerCase() === "ingreso";
+
+      return {
+        "N°": m.id,
+        "Fecha": formatFechaAR(m.fecha),
+        "Descripción": m.descripcion || "",
+        "Proyecto": nombreProyecto(m),
+        "Categoría": nombreCategoria(m),
+        "Entidad": nombreEntidadDeMovimiento(m),
+        "Ingreso": esIngreso ? Number(m.monto || 0) : 0,
+        "Egreso": !esIngreso ? Number(m.monto || 0) : 0,
+      };
+    });
+
+    // Agregar totales al final de la planilla.
+
+    datos.push(
+      {
+        "N°": "",
+        "Fecha": "",
+        "Descripción": "",
+        "Proyecto": "",
+        "Categoría": "",
+        "Entidad": "",
+        "Ingreso": "",
+        "Egreso": "",
+      },
+      {
+        "N°": "",
+        "Fecha": "",
+        "Descripción": "TOTALES DEL PERÍODO",
+        "Proyecto": "",
+        "Categoría": "",
+        "Entidad": "",
+        "Ingreso": ingresosTotal,
+        "Egreso": egresosTotal,
+      },
+      {
+        "N°": "",
+        "Fecha": "",
+        "Descripción": "SALDO DEL PERÍODO",
+        "Proyecto": "",
+        "Categoría": "",
+        "Entidad": "",
+        "Ingreso": saldoPeriodo,
+        "Egreso": "",
+      }
+    );
+
+    const hoja = XLSX.utils.json_to_sheet(datos);
+
+    // Ancho de las columnas.
+
+    hoja["!cols"] = [
+      { wch: 10 },
+      { wch: 14 },
+      { wch: 50 },
+      { wch: 25 },
+      { wch: 35 },
+      { wch: 40 },
+      { wch: 20 },
+      { wch: 20 },
+    ];
+
+    // Formato numérico de ingresos y egresos.
+
+    const rango = XLSX.utils.decode_range(hoja["!ref"]);
+
+    for (let fila = 1; fila <= rango.e.r; fila++) {
+
+      ["G", "H"].forEach((columna) => {
+
+        const celda = hoja[`${columna}${fila + 1}`];
+
+        if (celda && celda.t === "n") {
+          celda.z = '"$" #,##0.00';
+        }
+
+      });
+    }
+
+    // Filtros automáticos sobre los movimientos.
+
+    hoja["!autofilter"] = {
+      ref: `A1:H${movsOrdenados.length + 1}`,
+    };
+
+    const libro = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(
+      libro,
+      hoja,
+      "Movimientos Bancarios"
+    );
+
+    const fechaArchivo =
+      new Date().toLocaleDateString("en-CA");
+
+    XLSX.writeFile(
+      libro,
+      `Movimientos_Bancarios_${fechaArchivo}.xlsx`
+    );
+  };
+
+  // const puedeEditarMovimiento = (mov) => {
+  //   if (!mov) return false;
+
+  //   return (
+  //     mov.referencia_id == null &&
+  //     mov.referencia_tipo == null &&
+  //     mov.ordenpago_id == null &&
+  //     mov.comprobanteegreso_id == null &&
+  //     mov.comprobanteingreso_id == null
+  //   );
+  // };
+
+  const puedeEditarMovimiento = (mov) => {
+
+    if (!mov?.id || mov.anulado) {
+      return false;
+    }
+
+    // No permitir editar movimientos asociados a comprobantes.
+    if (
+      mov.comprobanteegreso_id != null ||
+      mov.comprobanteingreso_id != null
+    ) {
+      return false;
+    }
+
+    const ordenId =
+      mov.ordenpago_id ??
+      mov.ordenpago?.id ??
+      null;
+
+    const referenciaTipo =
+      String(mov.referencia_tipo || "")
+        .trim()
+        .toLowerCase();
+
+    // Mantener el control de referencia_id.
+    // Excepción: referencia a la propia Orden de Pago.
+    if (mov.referencia_id != null) {
+
+      const referenciaEsOrdenPropia =
+        referenciaTipo === "ordenpago" &&
+        ordenId != null &&
+        Number(mov.referencia_id) === Number(ordenId);
+
+      if (!referenciaEsOrdenPropia) {
+        return false;
+      }
+    }
+
+    // Sin Orden de Pago: permitir edición.
+    if (ordenId == null) {
+      return true;
+    }
+
+    const orden =
+      ordenesCache[ordenId] ||
+      mov.ordenpago ||
+      null;
+
+    // Si todavía no tenemos información de la OP,
+    // esperamos su verificación.
+    if (!orden) {
+      return false;
+    }
+
+    // Con Orden de Pago: solamente si está pendiente.
     return (
-      mov.referencia_id == null &&
-      mov.referencia_tipo == null &&
-      mov.ordenpago_id == null &&
-      mov.comprobanteegreso_id == null &&
-      mov.comprobanteingreso_id == null
+      String(orden.estado || "")
+        .trim()
+        .toLowerCase() === "pendiente_aplicacion" &&
+      orden.comprobanteegreso_id == null &&
+      Number(orden.empresa_id) === Number(mov.empresa_id)
     );
   };
 
@@ -734,8 +952,114 @@ export default function BancoTesoreriaList() {
       return;
     }
 
-    setMovEditar(mov);
+    setErrorEdicion(null);
+
+    setMovEditar({
+      ...mov,
+      monto: String(mov.monto ?? ""),
+      descripcion: mov.descripcion || "",
+      observaciones: mov.observaciones || "",
+      categoriaegreso_id: mov.categoriaegreso_id ?? "",
+      categoriaingreso_id: mov.categoriaingreso_id ?? "",
+      proyecto_id: mov.proyecto_id ?? "",
+    });
+
     setShowEditar(true);
+  };
+
+  const guardarEdicionMovimiento = async (e) => {
+
+    e.preventDefault();
+
+    if (!movEditar?.id || guardandoEdicion) {
+      return;
+    }
+
+    setErrorEdicion(null);
+
+    const monto = Number(movEditar.monto);
+
+    if (
+      !Number.isFinite(monto) ||
+      Math.round(monto * 100) <= 0 ||
+      monto > 99999999.99
+    ) {
+      setErrorEdicion("Ingresá un importe válido.");
+      return;
+    }
+
+    const esIngreso =
+      String(movEditar.tipo || "").toLowerCase() === "ingreso";
+
+    const payload = {
+      descripcion: movEditar.descripcion.trim(),
+      observaciones: movEditar.observaciones || null,
+      monto,
+
+      proyecto_id:
+        Number(movEditar.proyecto_id) || null,
+    };
+
+    if (esIngreso) {
+      payload.categoriaingreso_id =
+        Number(movEditar.categoriaingreso_id) || null;
+    } else {
+      payload.categoriaegreso_id =
+        Number(movEditar.categoriaegreso_id) || null;
+    }
+
+    try {
+
+      setGuardandoEdicion(true);
+
+      const res = await fetch(
+        `${apiUrl}/movimientos-banco-tesoreria/${movEditar.id}`,
+        {
+          method: "PUT",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        }
+      );
+
+      const json = await res.json();
+
+      if (!res.ok) {
+        throw new Error(
+          json?.error || "No se pudo actualizar el movimiento."
+        );
+      }
+
+      // Actualizar la Orden de Pago en el caché.
+      if (json.ordenpago?.id) {
+
+        setOrdenesCache((prev) => ({
+          ...prev,
+
+          [json.ordenpago.id]: {
+            ...prev[json.ordenpago.id],
+            ...json.ordenpago,
+          },
+        }));
+      }
+
+      setShowEditar(false);
+      setMovEditar(null);
+
+      await loadMovs();
+
+    } catch (err) {
+
+      setErrorEdicion(
+        err.message || "Error actualizando el movimiento."
+      );
+
+    } finally {
+
+      setGuardandoEdicion(false);
+    }
   };
 
   const abrirDetalle = (mov) => {
@@ -751,7 +1075,10 @@ export default function BancoTesoreriaList() {
   // === Eliminar movimiento ===
   const eliminarMovimiento = async (e, mov) => {
     e.stopPropagation();
-    if (!mov?.id) return;
+
+    if (!mov?.id || mov.referencia_id != null) {
+      return;
+    }
 
     const isIngreso = String(mov.tipo).toLowerCase() === "ingreso";
     const msg = isIngreso
@@ -790,13 +1117,32 @@ export default function BancoTesoreriaList() {
       )}
 
       <div className="mb-3">
-        <Button className="mx-2" variant="success" onClick={() => setShowNuevo(true)}>
+
+        <Button
+          className="mx-2"
+          variant="success"
+          onClick={() => setShowNuevo(true)}
+        >
           Nuevo Egreso
         </Button>
 
-        <Button className="mx-2" variant="success" onClick={() => setShowNuevoIngreso(true)}>
+        <Button
+          className="mx-2"
+          variant="success"
+          onClick={() => setShowNuevoIngreso(true)}
+        >
           Nuevo Ingreso
         </Button>
+
+        <Button
+          className="mx-2"
+          variant="outline-success"
+          onClick={exportarExcel}
+          disabled={loading || !movsOrdenados.length}
+        >
+          Exportar a Excel
+        </Button>
+
       </div>
 
       {/* Filtros */}
@@ -1152,7 +1498,7 @@ export default function BancoTesoreriaList() {
                   <td className="text-end">{!isIngreso ? fmtMoney(m.monto) : ""}</td>
                   <td className="text-nowrap">
 
-                    <Button
+                    {/* <Button
                       size="sm"
                       variant="outline-primary"
                       className="me-2"
@@ -1167,6 +1513,23 @@ export default function BancoTesoreriaList() {
                       }
                     >
                       Editar
+                    </Button> */}
+
+                    <Button
+                      size="sm"
+                      variant="outline-primary"
+                      className="me-2"
+                      onClick={(e) =>
+                        abrirEditarMovimiento(e, m)
+                      }
+                      disabled={!puedeEditarMovimiento(m)}
+                      title={
+                        puedeEditarMovimiento(m)
+                          ? "Editar movimiento bancario"
+                          : "Movimiento vinculado a una operación que no permite edición"
+                      }
+                    >
+                      Editar
                     </Button>
 
                     <Button
@@ -1175,8 +1538,15 @@ export default function BancoTesoreriaList() {
                       onClick={(e) =>
                         eliminarMovimiento(e, m)
                       }
-                      disabled={deletingId === m.id}
-                      title="Eliminar movimiento"
+                      disabled={
+                        deletingId === m.id ||
+                        m.referencia_id != null
+                      }
+                      title={
+                        m.referencia_id != null
+                          ? "No se puede eliminar un movimiento con referencia"
+                          : "Eliminar movimiento"
+                      }
                     >
                       {deletingId === m.id ? (
                         <Spinner
@@ -1255,6 +1625,277 @@ export default function BancoTesoreriaList() {
           }}
         />
       )}
+
+      {/* Modal: Editar movimiento bancario */}
+
+      {showEditar && movEditar && (
+
+        <Modal
+          show={showEditar}
+          onHide={() => {
+            if (!guardandoEdicion) {
+              setShowEditar(false);
+              setMovEditar(null);
+            }
+          }}
+          size="lg"
+          centered
+          backdrop={guardandoEdicion ? "static" : true}
+          keyboard={!guardandoEdicion}
+        >
+
+          <Form onSubmit={guardarEdicionMovimiento}>
+
+            <Modal.Header closeButton={!guardandoEdicion}>
+
+              <Modal.Title>
+                Editar movimiento bancario #{movEditar.id}
+              </Modal.Title>
+
+            </Modal.Header>
+
+            <Modal.Body>
+
+              {errorEdicion && (
+                <Alert variant="danger">
+                  {errorEdicion}
+                </Alert>
+              )}
+
+              <Row className="mb-3">
+
+                <Col md={4}>
+
+                  <Form.Label>Tipo</Form.Label>
+
+                  <Form.Control
+                    value={
+                      movEditar.tipo === "ingreso"
+                        ? "Ingreso"
+                        : "Egreso"
+                    }
+                    disabled
+                  />
+
+                </Col>
+
+                <Col md={4}>
+
+                  <Form.Label>Fecha</Form.Label>
+
+                  <Form.Control
+                    value={formatFechaAR(movEditar.fecha)}
+                    disabled
+                  />
+
+                </Col>
+
+                <Col md={4}>
+
+                  <Form.Label>Orden de Pago</Form.Label>
+
+                  <Form.Control
+                    value={movEditar.ordenpago_id || "Sin OP"}
+                    disabled
+                  />
+
+                </Col>
+
+              </Row>
+
+              <Row className="mb-3">
+
+                <Col md={8}>
+
+                  <Form.Label>Descripción</Form.Label>
+
+                  <Form.Control
+                    value={movEditar.descripcion}
+                    onChange={(e) =>
+                      setMovEditar((prev) => ({
+                        ...prev,
+                        descripcion: e.target.value,
+                      }))
+                    }
+                    required
+                  />
+
+                </Col>
+
+                <Col md={4}>
+
+                  <Form.Label>Importe</Form.Label>
+
+                  <Form.Control
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    max="99999999.99"
+                    value={movEditar.monto}
+                    onChange={(e) =>
+                      setMovEditar((prev) => ({
+                        ...prev,
+                        monto: e.target.value,
+                      }))
+                    }
+                    required
+                  />
+
+                </Col>
+
+              </Row>
+
+              <Row className="mb-3">
+
+                <Col md={6}>
+
+                  <Form.Label>Categoría</Form.Label>
+
+                  {movEditar.tipo === "ingreso" ? (
+
+                    <Form.Select
+                      value={movEditar.categoriaingreso_id}
+                      onChange={(e) =>
+                        setMovEditar((prev) => ({
+                          ...prev,
+                          categoriaingreso_id: e.target.value,
+                        }))
+                      }
+                    >
+
+                      <option value="">
+                        Sin categoría
+                      </option>
+
+                      {categoriasIngreso.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nombre || c.descripcion || `#${c.id}`}
+                        </option>
+                      ))}
+
+                    </Form.Select>
+
+                  ) : (
+
+                    <Form.Select
+                      value={movEditar.categoriaegreso_id}
+                      onChange={(e) =>
+                        setMovEditar((prev) => ({
+                          ...prev,
+                          categoriaegreso_id: e.target.value,
+                        }))
+                      }
+                    >
+
+                      <option value="">
+                        Sin categoría
+                      </option>
+
+                      {categorias.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nombre || c.descripcion || `#${c.id}`}
+                        </option>
+                      ))}
+
+                    </Form.Select>
+
+                  )}
+
+                </Col>
+
+                <Col md={6}>
+
+                  <Form.Label>Proyecto</Form.Label>
+
+                  <Form.Select
+                    value={movEditar.proyecto_id}
+                    onChange={(e) =>
+                      setMovEditar((prev) => ({
+                        ...prev,
+                        proyecto_id: e.target.value,
+                      }))
+                    }
+                  >
+
+                    <option value="">
+                      Sin proyecto
+                    </option>
+
+                    {proyectosTabla.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.descripcion || `#${p.id}`}
+                      </option>
+                    ))}
+
+                  </Form.Select>
+
+                </Col>
+
+              </Row>
+
+              <Form.Group className="mb-3">
+
+                <Form.Label>Observaciones</Form.Label>
+
+                <Form.Control
+                  as="textarea"
+                  rows={3}
+                  value={movEditar.observaciones}
+                  onChange={(e) =>
+                    setMovEditar((prev) => ({
+                      ...prev,
+                      observaciones: e.target.value,
+                    }))
+                  }
+                />
+
+              </Form.Group>
+
+              {movEditar.ordenpago_id && (
+
+                <Alert variant="info" className="mb-0">
+                  Si se modifica el importe del movimiento,
+                  también se actualizará el total de la Orden
+                  de Pago asociada.
+                </Alert>
+
+              )}
+
+            </Modal.Body>
+
+            <Modal.Footer>
+
+              <Button
+                variant="secondary"
+                disabled={guardandoEdicion}
+                onClick={() => {
+                  setShowEditar(false);
+                  setMovEditar(null);
+                }}
+              >
+                Cancelar
+              </Button>
+
+              <Button
+                variant="primary"
+                type="submit"
+                disabled={guardandoEdicion}
+              >
+
+                {guardandoEdicion
+                  ? "Guardando..."
+                  : "Guardar cambios"}
+
+              </Button>
+
+            </Modal.Footer>
+
+          </Form>
+
+        </Modal>
+
+      )}
+
     </Container>
   );
 }
