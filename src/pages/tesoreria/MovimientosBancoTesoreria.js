@@ -893,6 +893,38 @@ export default function BancoTesoreriaList() {
     );
   };
 
+  // ============================================================
+  // IDENTIFICAR ACREDITACIÓN BANCARIA DE ECHEQ EMITIDO
+  // ============================================================
+
+  const esAcreditacionEcheqBanco = (mov) => {
+
+    return (
+      !!mov?.id &&
+      !mov.anulado &&
+      String(mov.tipo || "")
+        .trim()
+        .toLowerCase() === "egreso" &&
+      mov.referencia_id != null &&
+      mov.comprobanteingreso_id == null &&
+      String(mov.referencia_tipo || "")
+        .trim()
+        .toLowerCase() === "echeqemitido"
+    );
+  };
+
+  // ============================================================
+  // MOVIMIENTOS QUE SOLAMENTE PERMITEN EDITAR LA FECHA
+  // ============================================================
+
+  const soloPermiteEditarFecha = (mov) => {
+
+    return (
+      esPagoProgramadoBanco(mov) ||
+      esAcreditacionEcheqBanco(mov)
+    );
+  };
+
   const esEgresoBancoOrdenPropia = (mov) => {
 
     return (
@@ -916,8 +948,10 @@ export default function BancoTesoreriaList() {
       return false;
     }
 
-    // Excepción: pagos programados acreditados en banco.
-    if (esPagoProgramadoBanco(mov)) {
+    // Excepción: acreditaciones bancarias que
+    // solamente permiten modificar la fecha.
+
+    if (soloPermiteEditarFecha(mov)) {
       return true;
     }
 
@@ -1012,63 +1046,82 @@ export default function BancoTesoreriaList() {
 
     setErrorEdicion(null);
 
-    const monto = Number(movEditar.monto);
+    const payload = {};
 
-    if (
-      !Number.isFinite(monto) ||
-      Math.round(monto * 100) <= 0 ||
-      monto > 99999999.99
-    ) {
-      setErrorEdicion("Ingresá un importe válido.");
-      return;
-    }
+    const soloFecha =
+      soloPermiteEditarFecha(movEditar);
 
-    const esIngreso =
-      String(movEditar.tipo || "").toLowerCase() === "ingreso";
+    // ============================================================
+    // 1. CAMPOS EDITABLES DE MOVIMIENTOS GENERALES
+    // ============================================================
 
-    const payload = {
-      descripcion: movEditar.descripcion.trim(),
-      observaciones: movEditar.observaciones || null,
-      monto,
+    if (!soloFecha) {
 
-      proyecto_id:
-        Number(movEditar.proyecto_id) || null,
-    };
+      const monto = Number(movEditar.monto);
 
-    if (esIngreso) {
-      payload.categoriaingreso_id =
-        Number(movEditar.categoriaingreso_id) || null;
-    } else {
-      payload.categoriaegreso_id =
-        Number(movEditar.categoriaegreso_id) || null;
+      if (
+        !Number.isFinite(monto) ||
+        Math.round(monto * 100) <= 0 ||
+        monto > 99999999.99
+      ) {
+        setErrorEdicion("Ingresá un importe válido.");
+        return;
+      }
+
+      const esIngreso =
+        String(movEditar.tipo || "")
+          .toLowerCase() === "ingreso";
+
+      payload.descripcion =
+        movEditar.descripcion.trim();
+
+      payload.observaciones =
+        movEditar.observaciones || null;
+
+      payload.monto = monto;
+
+      payload.proyecto_id =
+        Number(movEditar.proyecto_id) || null;
+
+      if (esIngreso) {
+
+        payload.categoriaingreso_id =
+          Number(movEditar.categoriaingreso_id) || null;
+
+      } else {
+
+        payload.categoriaegreso_id =
+          Number(movEditar.categoriaegreso_id) || null;
+      }
     }
 
     // ============================================================
-    // EDICIÓN DE FECHA DEL MOVIMIENTO BANCARIO
+    // 2. EDICIÓN DE FECHA DEL MOVIMIENTO BANCARIO
     // ============================================================
 
     if (
-      esPagoProgramadoBanco(movEditar) ||
+      soloFecha ||
       esEgresoBancoOrdenPropia(movEditar)
     ) {
 
       const fechaNueva =
         String(movEditar.fecha || "").slice(0, 10);
 
-      if (!fechaNueva) {
+      const fechaValida =
+        /^\d{4}-\d{2}-\d{2}$/.test(fechaNueva) &&
+        !Number.isNaN(
+          Date.parse(`${fechaNueva}T00:00:00Z`)
+        ) &&
+        new Date(`${fechaNueva}T00:00:00Z`)
+          .toISOString()
+          .slice(0, 10) === fechaNueva;
+
+      if (!fechaValida) {
+
         setErrorEdicion("Ingresá una fecha válida.");
         return;
       }
 
-      if (esPagoProgramadoBanco(movEditar)) {
-
-        // Para pagos programados solamente enviamos la fecha.
-        Object.keys(payload).forEach((key) => {
-          delete payload[key];
-        });
-      }
-
-      // Para egresos con OP propia conservamos los demás campos.
       payload.fecha = fechaNueva;
     }
 
@@ -1142,10 +1195,12 @@ export default function BancoTesoreriaList() {
 
     if (
       !mov?.id ||
+      mov.anulado ||
       (
         mov.referencia_id != null &&
         !esPagoProgramadoBanco(mov) &&
-        !esEgresoBancoOrdenPropia(mov)
+        !esEgresoBancoOrdenPropia(mov) &&
+        !esAcreditacionEcheqBanco(mov)
       )
     ) {
       return;
@@ -1154,27 +1209,37 @@ export default function BancoTesoreriaList() {
     const isIngreso =
       String(mov.tipo).toLowerCase() === "ingreso";
 
-    const msg = esPagoProgramadoBanco(mov)
+    const msg = esAcreditacionEcheqBanco(mov)
 
-      ? `¿Revertir la acreditación del Pago Programado #${mov.referencia_id} por ${fmtMoney(mov.monto)}?
+      ? `¿Revertir la acreditación bancaria del eCheq #${mov.referencia_id} por ${fmtMoney(mov.monto)}?
+
+El movimiento bancario #${mov.id} será eliminado.
+El eCheq volverá a estado emitido.
+Se conservarán las órdenes de pago, comprobantes, abonos y aplicaciones a cuenta corriente.
+El saldo bancario será actualizado.
+Podrás volver a acreditar el eCheq posteriormente.`
+
+      : esPagoProgramadoBanco(mov)
+
+        ? `¿Revertir la acreditación del Pago Programado #${mov.referencia_id} por ${fmtMoney(mov.monto)}?
 
 El movimiento bancario será eliminado.
 El pago programado volverá a estado pendiente.
 Se recalcularán los comprobantes afectados.
 Se conservarán las aplicaciones a cuenta corriente.`
 
-      : esEgresoBancoOrdenPropia(mov)
+        : esEgresoBancoOrdenPropia(mov)
 
-        ? `¿Eliminar el EGRESO #${mov.id} (${mov.fecha}) por ${fmtMoney(mov.monto)}?
+          ? `¿Eliminar el EGRESO #${mov.id} (${mov.fecha}) por ${fmtMoney(mov.monto)}?
 
 El movimiento bancario y su Orden de Pago #${mov.ordenpago_id} serán eliminados si no tienen otras vinculaciones.
 El saldo bancario será actualizado.`
 
-        : isIngreso
+          : isIngreso
 
-          ? `¿Eliminar el INGRESO #${mov.id} (${mov.fecha}) por ${fmtMoney(mov.monto)}?`
+            ? `¿Eliminar el INGRESO #${mov.id} (${mov.fecha}) por ${fmtMoney(mov.monto)}?`
 
-          : `¿Eliminar el EGRESO #${mov.id} (${mov.fecha}) por ${fmtMoney(mov.monto)}?`;
+            : `¿Eliminar el EGRESO #${mov.id} (${mov.fecha}) por ${fmtMoney(mov.monto)}?`;
 
     if (!window.confirm(msg)) return;
 
@@ -1651,20 +1716,24 @@ El saldo bancario será actualizado.`
                       }
                       disabled={
                         deletingId === m.id ||
+                        m.anulado ||
                         (
                           m.referencia_id != null &&
                           !esPagoProgramadoBanco(m) &&
-                          !esEgresoBancoOrdenPropia(m)
+                          !esEgresoBancoOrdenPropia(m) &&
+                          !esAcreditacionEcheqBanco(m)
                         )
                       }
                       title={
-                        esPagoProgramadoBanco(m)
-                          ? "Revertir acreditación del pago programado"
-                          : esEgresoBancoOrdenPropia(m)
-                            ? "Eliminar egreso bancario y su orden de pago propia"
-                            : m.referencia_id != null
-                              ? "No se puede eliminar un movimiento vinculado"
-                              : "Eliminar movimiento bancario"
+                        esAcreditacionEcheqBanco(m)
+                          ? "Revertir acreditación bancaria del eCheq"
+                          : esPagoProgramadoBanco(m)
+                            ? "Revertir acreditación del pago programado"
+                            : esEgresoBancoOrdenPropia(m)
+                              ? "Eliminar egreso bancario y su orden de pago propia"
+                              : m.referencia_id != null
+                                ? "No se puede eliminar un movimiento vinculado"
+                                : "Eliminar movimiento bancario"
                       }
                     >
                       {deletingId === m.id ? (
@@ -1808,7 +1877,7 @@ El saldo bancario será actualizado.`
                     disabled={
                       guardandoEdicion ||
                       (
-                        !esPagoProgramadoBanco(movEditar) &&
+                        !soloPermiteEditarFecha(movEditar) &&
                         !esEgresoBancoOrdenPropia(movEditar)
                       )
                     }
@@ -1844,6 +1913,10 @@ El saldo bancario será actualizado.`
 
                   <Form.Control
                     value={movEditar.descripcion}
+                    disabled={
+                      guardandoEdicion ||
+                      soloPermiteEditarFecha(movEditar)
+                    }
                     onChange={(e) =>
                       setMovEditar((prev) => ({
                         ...prev,
@@ -1867,7 +1940,7 @@ El saldo bancario será actualizado.`
                     value={movEditar.monto}
                     disabled={
                       guardandoEdicion ||
-                      esPagoProgramadoBanco(movEditar)
+                      soloPermiteEditarFecha(movEditar)
                     }
                     onChange={(e) =>
                       setMovEditar((prev) => ({
@@ -1894,7 +1967,7 @@ El saldo bancario será actualizado.`
                       value={movEditar.categoriaingreso_id}
                       disabled={
                         guardandoEdicion ||
-                        esPagoProgramadoBanco(movEditar)
+                        soloPermiteEditarFecha(movEditar)
                       }
                       onChange={(e) =>
                         setMovEditar((prev) => ({
@@ -1922,7 +1995,7 @@ El saldo bancario será actualizado.`
                       value={movEditar.categoriaegreso_id}
                       disabled={
                         guardandoEdicion ||
-                        esPagoProgramadoBanco(movEditar)
+                        soloPermiteEditarFecha(movEditar)
                       }
                       onChange={(e) =>
                         setMovEditar((prev) => ({
@@ -1956,7 +2029,7 @@ El saldo bancario será actualizado.`
                     value={movEditar.proyecto_id}
                     disabled={
                       guardandoEdicion ||
-                      esPagoProgramadoBanco(movEditar)
+                      soloPermiteEditarFecha(movEditar)
                     }
                     onChange={(e) =>
                       setMovEditar((prev) => ({
@@ -1992,7 +2065,7 @@ El saldo bancario será actualizado.`
                   value={movEditar.observaciones}
                   disabled={
                     guardandoEdicion ||
-                    esPagoProgramadoBanco(movEditar)
+                    soloPermiteEditarFecha(movEditar)
                   }
                   onChange={(e) =>
                     setMovEditar((prev) => ({
@@ -2004,7 +2077,26 @@ El saldo bancario será actualizado.`
 
               </Form.Group>
 
-              {movEditar.ordenpago_id && (
+              {esAcreditacionEcheqBanco(movEditar) ? (
+
+                <Alert variant="info" className="mb-0">
+                  Este movimiento corresponde a la acreditación
+                  bancaria del eCheq #{movEditar.referencia_id}.
+                  Solamente se permite modificar la fecha del
+                  débito bancario. No se modificarán el importe,
+                  el eCheq, las órdenes de pago, los comprobantes
+                  ni las aplicaciones a cuenta corriente.
+                </Alert>
+
+              ) : esPagoProgramadoBanco(movEditar) ? (
+
+                <Alert variant="info" className="mb-0">
+                  Este movimiento corresponde a un pago
+                  programado acreditado. Solamente se permite
+                  modificar la fecha de acreditación.
+                </Alert>
+
+              ) : movEditar.ordenpago_id ? (
 
                 <Alert variant="info" className="mb-0">
                   Si se modifica el importe del movimiento,
@@ -2012,7 +2104,7 @@ El saldo bancario será actualizado.`
                   de Pago asociada.
                 </Alert>
 
-              )}
+              ) : null}
 
             </Modal.Body>
 
