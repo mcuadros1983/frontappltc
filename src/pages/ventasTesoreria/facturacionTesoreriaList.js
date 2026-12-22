@@ -95,6 +95,7 @@ export default function FacturacionTesoreriaList() {
     nrocomprobante: "",
     iva105: 0,
     iva21: 0,
+    percepcion_iibb: null,
     neto: 0,
     total: 0,
     tipocomprobante_id: "",
@@ -132,26 +133,111 @@ export default function FacturacionTesoreriaList() {
   };
 
   const calcIVA105 = () => {
-    const neto = Number(nuevoComprobante.neto || 0);
-    setNuevoComprobante((p) => ({ ...p, iva105: toNumber2(neto * 0.105) }));
+
+    setNuevoComprobante((p) => {
+
+      const iva105 = toNumber2(
+        Number(p.neto || 0) * 0.105
+      );
+
+      return {
+        ...p,
+        iva105,
+        percepcion_iibb:
+          Number(p.iva105 || 0) !== iva105
+            ? null
+            : p.percepcion_iibb,
+      };
+    });
   };
 
   const calcIVA21 = () => {
-    const neto = Number(nuevoComprobante.neto || 0);
-    setNuevoComprobante((p) => ({ ...p, iva21: toNumber2(neto * 0.21) }));
+
+    setNuevoComprobante((p) => {
+
+      const iva21 = toNumber2(
+        Number(p.neto || 0) * 0.21
+      );
+
+      return {
+        ...p,
+        iva21,
+        percepcion_iibb:
+          Number(p.iva21 || 0) !== iva21
+            ? null
+            : p.percepcion_iibb,
+      };
+    });
   };
 
-  // =========================
-  // CALC IVA - EDICIÓN
-  // =========================
   const calcIVA105Edit = () => {
-    const neto = Number(selectedComprobante?.neto || 0);
-    setSelectedComprobante((p) => ({ ...p, iva105: toNumber2(neto * 0.105) }));
+
+    setSelectedComprobante((p) => {
+
+      const iva105 = toNumber2(
+        Number(p.neto || 0) * 0.105
+      );
+
+      return {
+        ...p,
+        iva105,
+        percepcion_iibb:
+          Number(p.iva105 || 0) !== iva105
+            ? null
+            : p.percepcion_iibb,
+      };
+    });
   };
 
   const calcIVA21Edit = () => {
-    const neto = Number(selectedComprobante?.neto || 0);
-    setSelectedComprobante((p) => ({ ...p, iva21: toNumber2(neto * 0.21) }));
+
+    setSelectedComprobante((p) => {
+
+      const iva21 = toNumber2(
+        Number(p.neto || 0) * 0.21
+      );
+
+      return {
+        ...p,
+        iva21,
+        percepcion_iibb:
+          Number(p.iva21 || 0) !== iva21
+            ? null
+            : p.percepcion_iibb,
+      };
+    });
+  };
+
+  // =========================
+  // CÁLCULO PERCEPCIÓN IIBB
+  // =========================
+
+  const calcularPercepcionIIBB = (comp) => {
+
+    const bruto =
+      Number(comp?.neto || 0) +
+      Number(comp?.iva105 || 0) +
+      Number(comp?.iva21 || 0);
+
+    return toNumber2(bruto * 0.01);
+  };
+
+  // CREACIÓN
+  const calcPercepcionIIBB = () => {
+
+    setNuevoComprobante((prev) => ({
+      ...prev,
+      percepcion_iibb: calcularPercepcionIIBB(prev),
+    }));
+  };
+
+  // EDICIÓN
+  const calcPercepcionIIBBEdit = () => {
+
+    setSelectedComprobante((prev) => ({
+      ...prev,
+      percepcion_iibb: calcularPercepcionIIBB(prev),
+    }));
   };
 
   const clienteLabel = (c) => {
@@ -182,7 +268,8 @@ export default function FacturacionTesoreriaList() {
   const derivedTotal =
     Number(nuevoComprobante.neto || 0) +
     Number(nuevoComprobante.iva105 || 0) +
-    Number(nuevoComprobante.iva21 || 0);
+    Number(nuevoComprobante.iva21 || 0) +
+    Number(nuevoComprobante.percepcion_iibb || 0);
 
   // =========================
   // VALIDACIÓN MODAL CREACIÓN
@@ -239,6 +326,14 @@ export default function FacturacionTesoreriaList() {
       return false;
     }
 
+    if (
+      req.percepcion_iibb != null &&
+      req.percepcion_iibb !== "" &&
+      !Number.isFinite(Number(req.percepcion_iibb))
+    ) {
+      return false;
+    }
+
     return true;
   }, [nuevoComprobante, empresaSeleccionada]);
 
@@ -272,6 +367,14 @@ export default function FacturacionTesoreriaList() {
     // neto requerido (puede ser 0, pero debe ser número válido)
     const netoNum = Number(req.neto);
     if (!Number.isFinite(netoNum)) return false;
+
+    if (
+      req.percepcion_iibb != null &&
+      req.percepcion_iibb !== "" &&
+      !Number.isFinite(Number(req.percepcion_iibb))
+    ) {
+      return false;
+    }
 
     return true;
   }, [selectedComprobante, empresaSeleccionada]);
@@ -379,6 +482,7 @@ export default function FacturacionTesoreriaList() {
       "neto",
       "iva105",
       "iva21",
+      "percepcion_iibb",
       "total",
     ];
 
@@ -435,11 +539,21 @@ export default function FacturacionTesoreriaList() {
         acc.neto += signo * Math.abs(Number(comp.neto || 0));
         acc.iva105 += signo * Math.abs(Number(comp.iva105 || 0));
         acc.iva21 += signo * Math.abs(Number(comp.iva21 || 0));
+
+        acc.percepcion_iibb +=
+          signo * Math.abs(Number(comp.percepcion_iibb || 0));
+
         acc.total += signo * Math.abs(Number(comp.total || 0));
 
         return acc;
       },
-      { neto: 0, iva105: 0, iva21: 0, total: 0 }
+      {
+        neto: 0,
+        iva105: 0,
+        iva21: 0,
+        percepcion_iibb: 0,
+        total: 0,
+      }
     );
   }, [comprobantesFiltrados, tiposComprobanteTabla]);
   useEffect(() => {
@@ -568,26 +682,110 @@ export default function FacturacionTesoreriaList() {
 
 
   // Handlers de formulario de creación de comprobante
-  const handleNuevoChange = (e) => {
+  const handleChange = (e) => {
+
     const { name, value, type, checked } = e.target;
-    const numeric = new Set(["neto", "iva105", "iva21"]);
+
+    const numeric = new Set([
+      "neto",
+      "iva105",
+      "iva21",
+      "total",
+      "percepcion_iibb",
+    ]);
+
     const v = type === "checkbox" ? checked : value;
 
-    setNuevoComprobante((prev) => {
+    setSelectedComprobante((prev) => {
+
       const next = {
         ...prev,
-        [name]: numeric.has(name) ? (v === "" ? "" : Number(v)) : v,
+
+        [name]:
+          name === "percepcion_iibb"
+            ? (v === "" ? null : Number(v))
+            : numeric.has(name)
+              ? (v === "" ? "" : Number(v))
+              : v,
       };
 
-      // Si cambia el tipo de comprobante, reiniciar el ajuste de Cierre Z
+      // Si cambia el neto, invalidar los IVA anteriores.
+      if (
+        name === "neto" &&
+        String(v) !== String(prev.neto ?? "")
+      ) {
+        next.iva105 = null;
+        next.iva21 = null;
+      }
+
+      // Invalidar percepción si cambia su base de cálculo.
+      if (
+        ["neto", "iva105", "iva21"].includes(name) &&
+        Number(next[name] || 0) !== Number(prev[name] || 0)
+      ) {
+        next.percepcion_iibb = null;
+      }
+
+      // Mantener la lógica de ajustes de Cierres Z.
       if (name === "tipocomprobante_id") {
         next.ajusta_cierre_z = false;
       }
 
-      // ✅ si cambia neto: reset IVA
+      return next;
+    });
+  };
+
+  // ============================================================
+  // HANDLER PARA CREACIÓN DE COMPROBANTES
+  // ============================================================
+
+  const handleNuevoChange = (e) => {
+
+    const { name, value, type, checked } = e.target;
+
+    const numeric = new Set([
+      "neto",
+      "iva105",
+      "iva21",
+      "percepcion_iibb",
+    ]);
+
+    const v = type === "checkbox" ? checked : value;
+
+    setNuevoComprobante((prev) => {
+
+      const next = {
+        ...prev,
+
+        [name]:
+          name === "percepcion_iibb"
+            ? (v === "" ? null : Number(v))
+            : numeric.has(name)
+              ? (v === "" ? "" : Number(v))
+              : v,
+      };
+
+      // Si cambia el tipo de comprobante,
+      // reiniciar el ajuste de Cierre Z.
+      if (name === "tipocomprobante_id") {
+        next.ajusta_cierre_z = false;
+      }
+
+      // Si cambia el neto, reiniciar IVA.
       if (name === "neto") {
         next.iva105 = 0;
         next.iva21 = 0;
+      }
+
+      // Invalidar percepción si cambia su base de cálculo.
+      const cambioBase = ["neto", "iva105", "iva21"].some(
+        (campo) =>
+          Number(next[campo] || 0) !==
+          Number(prev[campo] || 0)
+      );
+
+      if (cambioBase) {
+        next.percepcion_iibb = null;
       }
 
       return next;
@@ -636,6 +834,7 @@ export default function FacturacionTesoreriaList() {
         ...comp,
         iva105: comp.iva105 ?? 0,
         iva21: comp.iva21 ?? 0,
+        percepcion_iibb: comp.percepcion_iibb ?? null,
         ajusta_cierre_z: !!comp.ajusta_cierre_z,
       });
 
@@ -662,33 +861,6 @@ export default function FacturacionTesoreriaList() {
 
   };
 
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    const numeric = new Set(["neto", "iva105", "iva21", "total"]);
-    const v = type === "checkbox" ? checked : value;
-
-    setSelectedComprobante((prev) => {
-      const next = {
-        ...prev,
-        [name]: numeric.has(name) ? (v === "" ? "" : Number(v)) : v,
-      };
-
-      // Si cambia el neto, invalidar los IVA anteriores
-      if (name === "neto" && String(v) !== String(prev.neto ?? "")) {
-        next.iva105 = null;
-        next.iva21 = null;
-      }
-
-      // Si cambia el tipo de comprobante,
-      // evitar conservar un ajuste de Z de una nota de crédito anterior
-      if (name === "tipocomprobante_id") {
-        next.ajusta_cierre_z = false;
-      }
-
-      return next;
-    });
-  };
-
 
   const handleGuardarCambios = async () => {
     if (!canGuardarCambios) {
@@ -703,6 +875,12 @@ export default function FacturacionTesoreriaList() {
         neto: toNumber2(selectedComprobante.neto),
         iva105: toNumber2(selectedComprobante.iva105),
         iva21: toNumber2(selectedComprobante.iva21),
+
+        percepcion_iibb:
+          selectedComprobante.percepcion_iibb == null ||
+            selectedComprobante.percepcion_iibb === ""
+            ? null
+            : toNumber2(selectedComprobante.percepcion_iibb),
 
         total: toNumber2(derivedTotalEdit),
 
@@ -756,6 +934,13 @@ export default function FacturacionTesoreriaList() {
     try {
       const comprobanteConEmpresa = {
         ...nuevoComprobante,
+
+        percepcion_iibb:
+          nuevoComprobante.percepcion_iibb == null ||
+            nuevoComprobante.percepcion_iibb === ""
+            ? null
+            : toNumber2(nuevoComprobante.percepcion_iibb),
+
         total: toNumber2(derivedTotal),
         empresa_id: dataContext.empresaSeleccionada
           ? dataContext.empresaSeleccionada.id
@@ -812,11 +997,12 @@ export default function FacturacionTesoreriaList() {
   const derivedTotalEdit =
     Number(selectedComprobante?.neto || 0) +
     Number(selectedComprobante?.iva105 || 0) +
-    Number(selectedComprobante?.iva21 || 0);
+    Number(selectedComprobante?.iva21 || 0) +
+    Number(selectedComprobante?.percepcion_iibb || 0);
 
 
   return (
-    <Container>
+    <Container fluid className="px-4">
       <h1 className="my-list-title dark-text">Facturación</h1>
 
       <div className="mb-3">
@@ -908,8 +1094,19 @@ export default function FacturacionTesoreriaList() {
         </div>
       </div>
 
-      <div className="table-responsive">
-        <Table striped bordered hover size="sm" className="align-middle">
+      <div className="table-responsive w-100">
+        <Table
+          striped
+          bordered
+          hover
+          size="sm"
+          className="align-middle w-100"
+          style={{
+            fontSize: "13px",
+            width: "100%",
+            tableLayout: "auto",
+          }}
+        >
 
           <thead>
             <tr>
@@ -967,23 +1164,45 @@ export default function FacturacionTesoreriaList() {
 
               <th
                 className="text-end"
+                onClick={() => cambiarOrden("percepcion_iibb")}
+                style={{
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Perc. IIBB{indicadorOrden("percepcion_iibb")}
+              </th>
+
+              <th
+                className="text-end"
                 onClick={() => cambiarOrden("total")}
                 style={{ cursor: "pointer", whiteSpace: "nowrap" }}
               >
                 Total{indicadorOrden("total")}
               </th>
 
-              <th>Cliente</th>
-              <th>Forma de pago</th>
-              <th>Empresa</th>
-              <th>Acciones</th>
+              <th style={{ minWidth: "180px" }}>
+                Cliente
+              </th>
+
+              <th style={{ whiteSpace: "nowrap" }}>
+                Forma de pago
+              </th>
+
+              <th style={{ whiteSpace: "nowrap" }}>
+                Empresa
+              </th>
+
+              <th style={{ whiteSpace: "nowrap" }}>
+                Acciones
+              </th>
             </tr>
           </thead>
 
           <tbody>
             {comprobantesOrdenados.length === 0 ? (
               <tr>
-                <td colSpan={12} className="text-center text-muted py-4">
+                <td colSpan={13} className="text-center text-muted py-4">
                   No se encontraron comprobantes con los filtros seleccionados.
                 </td>
               </tr>
@@ -1044,6 +1263,12 @@ export default function FacturacionTesoreriaList() {
                     </td>
 
                     <td className="text-end" style={{ whiteSpace: "nowrap" }}>
+                      {comp.percepcion_iibb == null
+                        ? "-"
+                        : fmtMoney(comp.percepcion_iibb)}
+                    </td>
+
+                    <td className="text-end" style={{ whiteSpace: "nowrap" }}>
                       <strong>{fmtMoney(comp.total)}</strong>
                     </td>
 
@@ -1071,6 +1296,11 @@ export default function FacturacionTesoreriaList() {
                       <Button
                         variant="danger"
                         size="sm"
+                        style={{
+                          fontSize: "12px",
+                          padding: "3px 7px",
+                          whiteSpace: "nowrap",
+                        }}
                         onClick={(e) => {
                           e.stopPropagation();
                           handleEliminarComprobante(comp.id);
@@ -1101,6 +1331,10 @@ export default function FacturacionTesoreriaList() {
 
               <td className="text-end">
                 {fmtMoney(totalesFiltrados.iva21)}
+              </td>
+
+              <td className="text-end">
+                {fmtMoney(totalesFiltrados.percepcion_iibb)}
               </td>
 
               <td className="text-end">
@@ -1254,7 +1488,38 @@ export default function FacturacionTesoreriaList() {
 
               <div className="row">
                 {/* 🔁 TOTAL (auto) en modal de edicion */}
-                <Form.Group className="mb-3 col-md-6">
+
+                <Form.Group className="mb-3 col-md-4">
+
+                  <Form.Label>
+                    Percepción Ingresos Brutos
+                  </Form.Label>
+
+                  <div className="d-flex gap-2">
+
+                    <Form.Control
+                      type="number"
+                      step="0.01"
+                      name="percepcion_iibb"
+                      value={selectedComprobante.percepcion_iibb ?? ""}
+                      onChange={handleChange}
+                      placeholder="0,00"
+                    />
+
+                    <Button
+                      type="button"
+                      variant="outline-secondary"
+                      onClick={calcPercepcionIIBBEdit}
+                      style={{ whiteSpace: "nowrap" }}
+                    >
+                      Calc 1%
+                    </Button>
+
+                  </div>
+
+                </Form.Group>
+
+                <Form.Group className="mb-3 col-md-4">
                   <Form.Label>Total (auto)</Form.Label>
                   <Form.Control
                     type="number"
@@ -1265,7 +1530,7 @@ export default function FacturacionTesoreriaList() {
                   />
                 </Form.Group>
 
-                <Form.Group className="mb-3 col-md-6">
+                <Form.Group className="mb-3 col-md-4">
                   <Form.Label>Forma de Pago (solo informativo)</Form.Label>
                   <Form.Select
                     name="formapago_id"
@@ -1610,8 +1875,39 @@ export default function FacturacionTesoreriaList() {
             </div>
 
             <div className="row">
-              <Form.Group className="mb-3 col-md-6">
+
+              {/* PERCEPCIÓN INGRESOS BRUTOS */}
+              <Form.Group className="mb-3 col-md-4">
+                <Form.Label>
+                  Percepción Ingresos Brutos
+                </Form.Label>
+
+                <div className="d-flex gap-2">
+                  <Form.Control
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    name="percepcion_iibb"
+                    value={nuevoComprobante.percepcion_iibb ?? ""}
+                    onChange={handleNuevoChange}
+                    placeholder="0,00"
+                  />
+
+                  <Button
+                    type="button"
+                    variant="outline-secondary"
+                    onClick={calcPercepcionIIBB}
+                    style={{ whiteSpace: "nowrap" }}
+                  >
+                    Calc 1%
+                  </Button>
+                </div>
+              </Form.Group>
+
+              {/* TOTAL AUTOMÁTICO */}
+              <Form.Group className="mb-3 col-md-4">
                 <Form.Label>Total (auto)</Form.Label>
+
                 <Form.Control
                   type="number"
                   step="0.01"
@@ -1621,8 +1917,12 @@ export default function FacturacionTesoreriaList() {
                 />
               </Form.Group>
 
-              <Form.Group className="mb-3 col-md-6">
-                <Form.Label>Forma de Pago (solo informativo)</Form.Label>
+              {/* FORMA DE PAGO */}
+              <Form.Group className="mb-3 col-md-4">
+                <Form.Label>
+                  Forma de Pago (solo informativo)
+                </Form.Label>
+
                 <Form.Select
                   name="formapago_id"
                   value={nuevoComprobante.formapago_id}
@@ -1630,6 +1930,7 @@ export default function FacturacionTesoreriaList() {
                   className="form-control my-input"
                 >
                   <option value="">Seleccione...</option>
+
                   {formasPagoTesoreria.map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.descripcion}
@@ -1637,6 +1938,7 @@ export default function FacturacionTesoreriaList() {
                   ))}
                 </Form.Select>
               </Form.Group>
+
             </div>
 
             <div className="row">

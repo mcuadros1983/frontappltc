@@ -881,10 +881,44 @@ export default function BancoTesoreriaList() {
   //   );
   // };
 
+  const esPagoProgramadoBanco = (mov) => {
+    return (
+      !!mov?.id &&
+      !mov.anulado &&
+      mov.tipo === "egreso" &&
+      mov.referencia_id != null &&
+      String(mov.referencia_tipo || "")
+        .trim()
+        .toLowerCase() === "pagoprogramadotesoreria"
+    );
+  };
+
+  const esEgresoBancoOrdenPropia = (mov) => {
+
+    return (
+      !!mov?.id &&
+      !mov.anulado &&
+      mov.tipo === "egreso" &&
+      mov.ordenpago_id != null &&
+      mov.referencia_id != null &&
+      mov.comprobanteegreso_id == null &&
+      mov.comprobanteingreso_id == null &&
+      String(mov.referencia_tipo || "")
+        .trim()
+        .toLowerCase() === "ordenpago" &&
+      Number(mov.referencia_id) === Number(mov.ordenpago_id)
+    );
+  };
+
   const puedeEditarMovimiento = (mov) => {
 
     if (!mov?.id || mov.anulado) {
       return false;
+    }
+
+    // Excepción: pagos programados acreditados en banco.
+    if (esPagoProgramadoBanco(mov)) {
+      return true;
     }
 
     // No permitir editar movimientos asociados a comprobantes.
@@ -944,6 +978,7 @@ export default function BancoTesoreriaList() {
       Number(orden.empresa_id) === Number(mov.empresa_id)
     );
   };
+
 
   const abrirEditarMovimiento = (e, mov) => {
     e.stopPropagation();
@@ -1006,6 +1041,35 @@ export default function BancoTesoreriaList() {
     } else {
       payload.categoriaegreso_id =
         Number(movEditar.categoriaegreso_id) || null;
+    }
+
+    // ============================================================
+    // EDICIÓN DE FECHA DEL MOVIMIENTO BANCARIO
+    // ============================================================
+
+    if (
+      esPagoProgramadoBanco(movEditar) ||
+      esEgresoBancoOrdenPropia(movEditar)
+    ) {
+
+      const fechaNueva =
+        String(movEditar.fecha || "").slice(0, 10);
+
+      if (!fechaNueva) {
+        setErrorEdicion("Ingresá una fecha válida.");
+        return;
+      }
+
+      if (esPagoProgramadoBanco(movEditar)) {
+
+        // Para pagos programados solamente enviamos la fecha.
+        Object.keys(payload).forEach((key) => {
+          delete payload[key];
+        });
+      }
+
+      // Para egresos con OP propia conservamos los demás campos.
+      payload.fecha = fechaNueva;
     }
 
     try {
@@ -1072,39 +1136,86 @@ export default function BancoTesoreriaList() {
     setShowNuevo(false);
   };
 
-  // === Eliminar movimiento ===
   const eliminarMovimiento = async (e, mov) => {
+
     e.stopPropagation();
 
-    if (!mov?.id || mov.referencia_id != null) {
+    if (
+      !mov?.id ||
+      (
+        mov.referencia_id != null &&
+        !esPagoProgramadoBanco(mov) &&
+        !esEgresoBancoOrdenPropia(mov)
+      )
+    ) {
       return;
     }
 
-    const isIngreso = String(mov.tipo).toLowerCase() === "ingreso";
-    const msg = isIngreso
-      ? `¿Eliminar el INGRESO #${mov.id} (${mov.fecha}) por ${fmtMoney(mov.monto)}?`
-      : `¿Eliminar el EGRESO #${mov.id} (${mov.fecha}) por ${fmtMoney(mov.monto)}?`;
+    const isIngreso =
+      String(mov.tipo).toLowerCase() === "ingreso";
+
+    const msg = esPagoProgramadoBanco(mov)
+
+      ? `¿Revertir la acreditación del Pago Programado #${mov.referencia_id} por ${fmtMoney(mov.monto)}?
+
+El movimiento bancario será eliminado.
+El pago programado volverá a estado pendiente.
+Se recalcularán los comprobantes afectados.
+Se conservarán las aplicaciones a cuenta corriente.`
+
+      : esEgresoBancoOrdenPropia(mov)
+
+        ? `¿Eliminar el EGRESO #${mov.id} (${mov.fecha}) por ${fmtMoney(mov.monto)}?
+
+El movimiento bancario y su Orden de Pago #${mov.ordenpago_id} serán eliminados si no tienen otras vinculaciones.
+El saldo bancario será actualizado.`
+
+        : isIngreso
+
+          ? `¿Eliminar el INGRESO #${mov.id} (${mov.fecha}) por ${fmtMoney(mov.monto)}?`
+
+          : `¿Eliminar el EGRESO #${mov.id} (${mov.fecha}) por ${fmtMoney(mov.monto)}?`;
 
     if (!window.confirm(msg)) return;
 
     try {
+
       setDeleteError(null);
       setDeletingId(mov.id);
 
-      const res = await fetch(`${apiUrl}/movimientos-banco-tesoreria/${mov.id}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
+      const res = await fetch(
+        `${apiUrl}/movimientos-banco-tesoreria/${mov.id}`,
+        {
+          method: "DELETE",
+          credentials: "include",
+        }
+      );
+
       const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || "No se pudo eliminar el movimiento");
+
+      if (!res.ok) {
+        throw new Error(
+          json?.error ||
+          "No se pudo eliminar el movimiento"
+        );
+      }
 
       await loadMovs();
+
     } catch (err) {
-      setDeleteError(err.message || "Error eliminando el movimiento");
+
+      setDeleteError(
+        err.message ||
+        "Error eliminando el movimiento"
+      );
+
     } finally {
+
       setDeletingId(null);
+
     }
   };
+
 
   return (
     <Container>
@@ -1540,12 +1651,20 @@ export default function BancoTesoreriaList() {
                       }
                       disabled={
                         deletingId === m.id ||
-                        m.referencia_id != null
+                        (
+                          m.referencia_id != null &&
+                          !esPagoProgramadoBanco(m) &&
+                          !esEgresoBancoOrdenPropia(m)
+                        )
                       }
                       title={
-                        m.referencia_id != null
-                          ? "No se puede eliminar un movimiento con referencia"
-                          : "Eliminar movimiento"
+                        esPagoProgramadoBanco(m)
+                          ? "Revertir acreditación del pago programado"
+                          : esEgresoBancoOrdenPropia(m)
+                            ? "Eliminar egreso bancario y su orden de pago propia"
+                            : m.referencia_id != null
+                              ? "No se puede eliminar un movimiento vinculado"
+                              : "Eliminar movimiento bancario"
                       }
                     >
                       {deletingId === m.id ? (
@@ -1684,8 +1803,22 @@ export default function BancoTesoreriaList() {
                   <Form.Label>Fecha</Form.Label>
 
                   <Form.Control
-                    value={formatFechaAR(movEditar.fecha)}
-                    disabled
+                    type="date"
+                    value={String(movEditar.fecha || "").slice(0, 10)}
+                    disabled={
+                      guardandoEdicion ||
+                      (
+                        !esPagoProgramadoBanco(movEditar) &&
+                        !esEgresoBancoOrdenPropia(movEditar)
+                      )
+                    }
+                    onChange={(e) =>
+                      setMovEditar((prev) => ({
+                        ...prev,
+                        fecha: e.target.value,
+                      }))
+                    }
+                    required
                   />
 
                 </Col>
@@ -1732,6 +1865,10 @@ export default function BancoTesoreriaList() {
                     step="0.01"
                     max="99999999.99"
                     value={movEditar.monto}
+                    disabled={
+                      guardandoEdicion ||
+                      esPagoProgramadoBanco(movEditar)
+                    }
                     onChange={(e) =>
                       setMovEditar((prev) => ({
                         ...prev,
@@ -1755,6 +1892,10 @@ export default function BancoTesoreriaList() {
 
                     <Form.Select
                       value={movEditar.categoriaingreso_id}
+                      disabled={
+                        guardandoEdicion ||
+                        esPagoProgramadoBanco(movEditar)
+                      }
                       onChange={(e) =>
                         setMovEditar((prev) => ({
                           ...prev,
@@ -1779,6 +1920,10 @@ export default function BancoTesoreriaList() {
 
                     <Form.Select
                       value={movEditar.categoriaegreso_id}
+                      disabled={
+                        guardandoEdicion ||
+                        esPagoProgramadoBanco(movEditar)
+                      }
                       onChange={(e) =>
                         setMovEditar((prev) => ({
                           ...prev,
@@ -1809,6 +1954,10 @@ export default function BancoTesoreriaList() {
 
                   <Form.Select
                     value={movEditar.proyecto_id}
+                    disabled={
+                      guardandoEdicion ||
+                      esPagoProgramadoBanco(movEditar)
+                    }
                     onChange={(e) =>
                       setMovEditar((prev) => ({
                         ...prev,
@@ -1841,6 +1990,10 @@ export default function BancoTesoreriaList() {
                   as="textarea"
                   rows={3}
                   value={movEditar.observaciones}
+                  disabled={
+                    guardandoEdicion ||
+                    esPagoProgramadoBanco(movEditar)
+                  }
                   onChange={(e) =>
                     setMovEditar((prev) => ({
                       ...prev,

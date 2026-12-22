@@ -1162,6 +1162,7 @@ export default function ComprobantesEgresoList() {
             : value,
     }));
   };
+  
 
   const handleGuardarCambios = async () => {
 
