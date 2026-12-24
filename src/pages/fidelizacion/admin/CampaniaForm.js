@@ -29,8 +29,8 @@ const initialForm = {
   estado: "borrador",
   prioridad: 1,
   tipo: "general",
+  comercios_ids: [],
 };
-
 const CampaniaForm = () => {
   const { id } = useParams();
   const navigate = useNavigate();
