@@ -123,23 +123,44 @@ export default function DetalleDeCaja() {
   };
 
   const calcularDiferenciaCaja = (detalle, ventasArr) => {
-    const totalRetiros = parseFloat(detalle.totalRetiros) || 0;
-    const totalGastos = parseFloat(detalle.totalGastos) || 0;
-    const totalSueldos = parseFloat(detalle.totalSueldos) || 0;
-    const totalVales = parseFloat(detalle.totalVales) || 0;
-    const totalVtactactes = parseFloat(detalle.totalVtactactes) || 0;
-    const cajaFinal = parseFloat(detalle?.caja?.cajafinal) || 0;
-    const totalCupones = parseFloat(detalle.totalCupones) || 0;
+
+    const totalRetiros =
+      parseFloat(detalle.totalRetiros) || 0;
+
+    const totalGastos =
+      parseFloat(detalle.totalGastos) || 0;
+
+    const totalSueldos =
+      parseFloat(detalle.totalSueldos) || 0;
+
+    const totalVales =
+      parseFloat(detalle.totalVales) || 0;
+
+    const totalVtactactes =
+      parseFloat(detalle.totalVtactactes) || 0;
+
+    const cajaFinal =
+      parseFloat(detalle?.caja?.cajafinal) || 0;
+
+    const totalTarjetas =
+      parseFloat(detalle.totalTarjetas) || 0;
+
+    const totalTransferencias =
+      parseFloat(detalle.totalTransferencias) || 0;
 
     const totalIngresos =
       (parseFloat(detalle.totalIngresos) || 0) +
       (parseFloat(detalle?.caja?.cajainicial) || 0) +
       (parseFloat(detalle.totalCobranzas) || 0);
 
-    const fechaBase = (detalle?.caja?.fechainicio || "").split("T")[0];
+    const fechaBase =
+      (detalle?.caja?.fechainicio || "").split("T")[0];
+
     const totalVentasDia =
       parseFloat(
-        ventasArr.find((v) => v.fecha === fechaBase)?.monto || 0
+        ventasArr.find(
+          (v) => v.fecha === fechaBase
+        )?.monto || 0
       ) || 0;
 
     const egresos =
@@ -149,9 +170,11 @@ export default function DetalleDeCaja() {
       totalVales +
       totalVtactactes +
       cajaFinal +
-      totalCupones;
+      totalTarjetas +
+      totalTransferencias;
 
     return egresos - totalIngresos - totalVentasDia;
+
   };
 
   const handleSearchClick = () => handleFilter();
@@ -191,7 +214,17 @@ export default function DetalleDeCaja() {
         "Caja Final": Number((parseFloat(detalle?.caja?.cajafinal) || 0).toFixed(2)),
         Retiros: Number((parseFloat(detalle.totalRetiros) || 0).toFixed(2)),
         Cobranzas: Number((parseFloat(detalle.totalCobranzas) || 0).toFixed(2)),
-        Tarjetas: Number((parseFloat(detalle.totalCupones) || 0).toFixed(2)),
+        Tarjetas: Number(
+          (parseFloat(detalle.totalTarjetas) || 0).toFixed(2)
+        ),
+
+        "Transferencias/Billeteras": Number(
+          (parseFloat(detalle.totalTransferencias) || 0).toFixed(2)
+        ),
+
+        "Descuentos Manuales": Number(
+          (parseFloat(detalle.totalDescuentosManuales) || 0).toFixed(2)
+        ),
         Gastos: Number((parseFloat(detalle.totalGastos) || 0).toFixed(2)),
         Ingresos: Number((parseFloat(detalle.totalIngresos) || 0).toFixed(2)),
         Sueldos: Number((parseFloat(detalle.totalSueldos) || 0).toFixed(2)),
@@ -316,8 +349,25 @@ export default function DetalleDeCaja() {
               <th onClick={() => handleSort("totalCobranzas")} className="vt-th-sort text-end">
                 Cobranzas
               </th>
-              <th onClick={() => handleSort("totalCupones")} className="vt-th-sort text-end">
+              <th
+                onClick={() => handleSort("totalTarjetas")}
+                className="vt-th-sort text-end"
+              >
                 Tarjetas
+              </th>
+
+              <th
+                onClick={() => handleSort("totalTransferencias")}
+                className="vt-th-sort text-end"
+              >
+                Transfer./Billeteras
+              </th>
+
+              <th
+                onClick={() => handleSort("totalDescuentosManuales")}
+                className="vt-th-sort text-end"
+              >
+                Dctos. Manuales
               </th>
               <th onClick={() => handleSort("totalGastos")} className="vt-th-sort text-end">
                 Gastos
@@ -359,7 +409,17 @@ export default function DetalleDeCaja() {
                   <td className="text-end">{(parseFloat(detalle?.caja?.cajafinal) || 0).toFixed(2)}</td>
                   <td className="text-end">{(parseFloat(detalle.totalRetiros) || 0).toFixed(2)}</td>
                   <td className="text-end">{(parseFloat(detalle.totalCobranzas) || 0).toFixed(2)}</td>
-                  <td className="text-end">{(parseFloat(detalle.totalCupones) || 0).toFixed(2)}</td>
+                  <td className="text-end">
+                    {(parseFloat(detalle.totalTarjetas) || 0).toFixed(2)}
+                  </td>
+
+                  <td className="text-end">
+                    {(parseFloat(detalle.totalTransferencias) || 0).toFixed(2)}
+                  </td>
+
+                  <td className="text-end text-danger">
+                    {(parseFloat(detalle.totalDescuentosManuales) || 0).toFixed(2)}
+                  </td>
                   <td className="text-end">{(parseFloat(detalle.totalGastos) || 0).toFixed(2)}</td>
                   <td className="text-end">{(parseFloat(detalle.totalIngresos) || 0).toFixed(2)}</td>
                   <td className="text-end">{(parseFloat(detalle.totalSueldos) || 0).toFixed(2)}</td>

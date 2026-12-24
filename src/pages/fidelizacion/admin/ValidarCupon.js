@@ -13,7 +13,7 @@ import {
 } from "react-bootstrap";
 // import * as Contexts from "../../../context/Contexts";
 import Contexts from "../../../context/Contexts";
-
+import BuscarCuponModal from "./BuscarCuponModal";
 const API_URL = process.env.REACT_APP_API_URL;
 
 const formatDate = (value) => {
@@ -65,6 +65,9 @@ const ValidarCupon = () => {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
+  const [showBuscarCupon, setShowBuscarCupon] =
+    useState(false);
+
   const limpiarResultado = () => {
     setCupon(null);
     setValidacion(null);
@@ -73,17 +76,82 @@ const ValidarCupon = () => {
     setSuccess("");
   };
 
-  const handleValidarCupon = async (e) => {
-    e.preventDefault();
+  // const handleValidarCupon = async (e) => {
+  //   e.preventDefault();
 
-    if (!codigo.trim()) {
-      setError("Ingresá número de cupón, token o código de validación");
+  //   if (!codigo.trim()) {
+  //     setError("Ingresá número de cupón, token o código de validación");
+  //     return;
+  //   }
+
+  //   try {
+  //     setLoadingValidar(true);
+  //     limpiarResultado();
+
+  //     const response = await fetch(
+  //       `${API_URL}/fidelizacion/admin/cupones/validar`,
+  //       {
+  //         method: "POST",
+  //         credentials: "include",
+  //         headers: {
+  //           "Content-Type": "application/json",
+  //         },
+  //         body: JSON.stringify({
+  //           codigo: codigo.trim(),
+  //         }),
+  //       }
+  //     );
+
+  //     const data = await response.json();
+
+  //     if (!response.ok || !data.ok) {
+  //       setCupon(data.data || null);
+  //       setValidacion({
+  //         ok: false,
+  //         code: data.code,
+  //         message: data.message || "Cupón no válido",
+  //       });
+  //       setError(data.message || "Cupón no válido");
+  //       return;
+  //     }
+
+  //     setCupon(data.data);
+  //     setValidacion({
+  //       ok: true,
+  //       code: data.code,
+  //       message: data.message,
+  //     });
+  //     setSuccess(data.message || "Cupón válido para canjear");
+  //   } catch (err) {
+  //     console.error("[ValidarCupon handleValidarCupon]", err);
+  //     setError("Error de conexión al validar cupón");
+  //   } finally {
+  //     setLoadingValidar(false);
+  //   }
+  // };
+
+  const validarCodigo = async (codigoIngresado) => {
+
+    const codigoNormalizado = String(
+      codigoIngresado || ""
+    ).trim();
+
+    if (loadingValidar || loadingCanjear) {
+      return;
+    }
+
+    limpiarResultado();
+
+    if (!codigoNormalizado) {
+      setError(
+        "Ingresá número de cupón, token o código de validación"
+      );
+
       return;
     }
 
     try {
       setLoadingValidar(true);
-      limpiarResultado();
 
       const response = await fetch(
         `${API_URL}/fidelizacion/admin/cupones/validar`,
@@ -94,7 +162,7 @@ const ValidarCupon = () => {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            codigo: codigo.trim(),
+            codigo: codigoNormalizado,
           }),
         }
       );
@@ -102,32 +170,112 @@ const ValidarCupon = () => {
       const data = await response.json();
 
       if (!response.ok || !data.ok) {
+
         setCupon(data.data || null);
+
         setValidacion({
           ok: false,
           code: data.code,
           message: data.message || "Cupón no válido",
         });
-        setError(data.message || "Cupón no válido");
+
+        setError(
+          data.message || "Cupón no válido"
+        );
+
         return;
       }
 
       setCupon(data.data);
+
       setValidacion({
         ok: true,
         code: data.code,
         message: data.message,
       });
-      setSuccess(data.message || "Cupón válido para canjear");
+
+      setSuccess(
+        data.message || "Cupón válido para canjear"
+      );
+
     } catch (err) {
-      console.error("[ValidarCupon handleValidarCupon]", err);
-      setError("Error de conexión al validar cupón");
+
+      console.error(
+        "[ValidarCupon validarCodigo]",
+        err
+      );
+
+      setError(
+        "Error de conexión al validar cupón"
+      );
+
     } finally {
       setLoadingValidar(false);
     }
   };
 
+
+  /*
+   * Validación manual tradicional.
+   */
+
+  const handleValidarCupon = async (e) => {
+    e.preventDefault();
+
+    await validarCodigo(codigo);
+  };
+
+
+  /*
+   * Validación desde el buscador rápido.
+   */
+
+const handleSeleccionarCupon = async (
+  cuponSeleccionado
+) => {
+
+  if (
+    !cuponSeleccionado?.codigo_validacion ||
+    cuponSeleccionado.estado !== "disponible" ||
+    cuponSeleccionado.puede_seleccionar !== true
+  ) {
+
+    return;
+
+  }
+
+  if (
+    cuponSeleccionado.fecha_vencimiento &&
+    new Date(
+      cuponSeleccionado.fecha_vencimiento
+    ).getTime() < Date.now()
+  ) {
+
+    return;
+
+  }
+
+  const codigoCompleto =
+    cuponSeleccionado.codigo_validacion;
+
+  setShowBuscarCupon(false);
+
+  setCodigo(codigoCompleto);
+
+  await validarCodigo(codigoCompleto);
+
+};
   const handleCanjearCupon = async () => {
+
+    if (
+      !validacion?.ok ||
+      loadingValidar ||
+      loadingCanjear ||
+      showBuscarCupon
+    ) {
+      return;
+    }
+
     if (!cupon?.id) {
       setError("Primero debés validar un cupón");
       return;
@@ -171,8 +319,7 @@ const ValidarCupon = () => {
       }
 
       setSuccess(
-        `Cupón canjeado correctamente. Puntos acreditados: ${
-          data.data?.puntos_acreditados || 0
+        `Cupón canjeado correctamente. Puntos acreditados: ${data.data?.puntos_acreditados || 0
         }`
       );
 
@@ -195,9 +342,15 @@ const ValidarCupon = () => {
   };
 
   const puedeCanjear =
+    !loadingValidar &&
+    !loadingCanjear &&
+    !showBuscarCupon &&
     cupon &&
     validacion?.ok &&
-    (cupon.estado === "disponible" || cupon.estado === "generado");
+    (
+      cupon.estado === "disponible" ||
+      cupon.estado === "generado"
+    );
 
   return (
     <Container fluid className="py-4">
@@ -226,7 +379,10 @@ const ValidarCupon = () => {
                     type="text"
                     placeholder="Ej: LT-2026-000001"
                     value={codigo}
-                    onChange={(e) => setCodigo(e.target.value)}
+                    onChange={(e) => {
+                      setCodigo(e.target.value);
+                      limpiarResultado();
+                    }}
                     disabled={loadingValidar || loadingCanjear}
                   />
                 </Form.Group>
@@ -247,6 +403,16 @@ const ValidarCupon = () => {
                   )}
                 </Button>
               </Form>
+
+              <Button
+                type="button"
+                variant="outline-primary"
+                className="w-100 fw-bold mt-2"
+                disabled={loadingValidar || loadingCanjear}
+                onClick={() => setShowBuscarCupon(true)}
+              >
+                Búsqueda rápida (últimos 4 caracteres)
+              </Button>
 
               <hr />
 
@@ -396,8 +562,18 @@ const ValidarCupon = () => {
           </Card>
         </Col>
       </Row>
+
+      {showBuscarCupon && (
+        <BuscarCuponModal
+          show={showBuscarCupon}
+          onHide={() => setShowBuscarCupon(false)}
+          onSelect={handleSeleccionarCupon}
+        />
+      )}
     </Container>
   );
+
+
 };
 
 export default ValidarCupon;
